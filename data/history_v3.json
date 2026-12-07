@@ -1173,28 +1173,49 @@
    "spot": 44.36,
    "wow": -5.25,
    "note": "现货$44.36（未创新高），连续下跌2期；市场定价距高点-47.9%"
+  },
+  {
+   "period": "2026-12-07",
+   "s": [
+    10,
+    90,
+    55,
+    35,
+    80
+   ],
+   "top": 32,
+   "bottom": 7,
+   "phase": "扩张期",
+   "n50": 3,
+   "n75": 2,
+   "trig": false,
+   "conf": "high",
+   "kind": "周度实测",
+   "spot": 47.0,
+   "wow": 8.49,
+   "note": "现货$47.0（创新高），连续下跌0期；市场定价距高点-47.3%"
   }
  ],
  "equity_anchor": {
-  "drawdown_pct": -47.9,
-  "alert": false,
-  "note": "资本市场定价与现货未见显著背离",
-  "price": 42.41,
+  "drawdown_pct": -47.3,
+  "alert": true,
+  "note": "资本市场已深度回撤而现货仍创新高——前瞻定价先于现货转向，2018/2022两轮均出现此形态",
+  "price": 42.88,
   "high_52w": 81.34,
   "source": "https://capitalandcompute.net/memory-prices/"
  },
  "streak_carryover": [
   0,
-  35,
-  27,
+  36,
+  28,
   0,
-  27
+  28
  ],
  "last_metrics_mapped": [
   {
    "premium_pct": 120.0,
-   "wow_pct": -5.25,
-   "weeks_down": 2
+   "wow_pct": 8.49,
+   "weeks_down": 0
   },
   {
    "yoy_pct": 40,
