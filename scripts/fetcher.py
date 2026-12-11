@@ -2,15 +2,13 @@
 # -*- coding: utf-8 -*-
 """确定性数据抓取层：不依赖任何 LLM 或网关搜索能力。
 最时效敏感的两项（现货价、市场定价锚）由正则直接解析，失败即报错，不猜。"""
-import re, sys
+import datetime as dt
+import re
+from html.parser import HTMLParser
 from urllib.request import Request, urlopen
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; MemoryCycleThermometer/1.0)"}
 SRC_SPOT = "https://capitalandcompute.net/memory-prices/"
-
-MONTHS = {m: i+1 for i, m in enumerate(
-    ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"])}
-
 
 def _get(url, timeout=45):
     req = Request(url, headers=UA)
@@ -18,25 +16,73 @@ def _get(url, timeout=45):
         return response.read().decode("utf-8", errors="replace")
 
 
-def fetch_spot():
-    """返回最近两期现货读数 + 连续下跌周数。数据源含完整周度表格。"""
-    html = _get(SRC_SPOT)
-    txt = re.sub(r"<[^>]+>", " ", html)
-    # 匹配形如 "Jul 21, 2026 | $41.10" 的表格行（容忍任意分隔与空白）
-    rows = re.findall(r"([A-Z][a-z]{2})\s+(\d{1,2}),\s*(20\d{2})[^$]{0,60}\$\s*(\d+\.\d{2})", txt)
-    seen, series = set(), []
-    for mo, d, y, p in rows:
-        if mo not in MONTHS:
-            continue
-        key = (int(y), MONTHS[mo], int(d))
-        if key in seen:
-            continue
-        seen.add(key)
-        series.append((f"{y}-{MONTHS[mo]:02d}-{int(d):02d}", float(p)))
-    series.sort()
+class QuoteTables(HTMLParser):
+    """Collect only table cells; article prose and rounded chart tables are ignored."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tables, self.table, self.row, self.cell = [], None, None, None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            if self.table is not None:
+                raise ValueError("Nested quote table; review source layout")
+            self.table = []
+        elif tag == "tr" and self.table is not None:
+            self.row = []
+        elif tag in ("th", "td") and self.row is not None:
+            self.cell = []
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell.append(data)
+
+    def handle_endtag(self, tag):
+        if tag in ("th", "td") and self.cell is not None:
+            self.row.append(" ".join("".join(self.cell).split()))
+            self.cell = None
+        elif tag == "tr" and self.row is not None:
+            if self.row:
+                self.table.append(self.row)
+            self.row = None
+        elif tag == "table" and self.table is not None:
+            self.tables.append(self.table)
+            self.table = None
+
+
+def parse_ddr4(html):
+    parser = QuoteTables()
+    parser.feed(html)
+    parser.close()
+    heading = ["week", "ddr4 1gx8 spot", "vs. first reading"]
+    tables = [t for t in parser.tables if t and [c.lower() for c in t[0]] == heading]
+    if len(tables) != 1:
+        raise ValueError(f"Expected exactly one precise DDR4 table: {SRC_SPOT}")
+    quotes = {}
+    for row in tables[0][1:]:
+        if len(row) != 3 or not re.fullmatch(r"[$][0-9]{1,4}[.][0-9]{2,3}", row[1]):
+            raise ValueError(f"Unrecognized DDR4 table row: {row!r}")
+        date = dt.datetime.strptime(row[0], "%b %d, %Y").date()
+        price = float(row[1][1:])
+        if price <= 0 or (date in quotes and quotes[date] != price):
+            raise ValueError(f"Invalid or conflicting DDR4 quote: {date}")
+        quotes[date] = price
+    return sorted(quotes.items())
+
+
+def week_start(date):
+    return date - dt.timedelta(days=date.weekday())
+
+
+def weekly_spot(quotes, as_of):
+    # Use the first published observation in each completed ISO week. A later
+    # daily quote in the same week does not add a second weekly observation.
+    by_week = {}
+    for date, price in quotes:
+        if date < week_start(as_of):
+            by_week.setdefault(week_start(date), (date.isoformat(), price))
+    series = list(by_week.values())
     if len(series) < 2:
-        sys.exit(f"[错误] 现货序列解析失败，仅得到 {len(series)} 条。数据源结构可能已变，需人工检查 {SRC_SPOT}")
-    # 连续下跌周数
+        raise ValueError(f"Expected two distinct weeks of DDR4 quotes: {SRC_SPOT}")
     wd = 0
     for i in range(len(series) - 1, 0, -1):
         if series[i][1] < series[i-1][1]:
@@ -44,14 +90,16 @@ def fetch_spot():
         else:
             break
     latest, prev = series[-1], series[-2]
-    at_record = latest[1] >= max(p for _, p in series)
     return {"latest_date": latest[0], "latest": latest[1],
             "prev_date": prev[0], "prev": prev[1],
-            "weeks_down": wd, "at_record": at_record,
+            "weeks_down": wd, "at_record": latest[1] >= max(p for _, p in series),
             "series_len": len(series), "source": SRC_SPOT,
-            # 完整序列供小程序画图。注意数据源发布的是"selected official readings"，
-            # 日期不规则（相邻两点间隔 5~140 天不等），不是严格周频。
             "series": [{"d": d, "p": p} for d, p in series]}
+
+
+def fetch_spot(as_of=None):
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+    return weekly_spot(parse_ddr4(_get(SRC_SPOT)), as_of or today)
 
 
 def fetch_equity():

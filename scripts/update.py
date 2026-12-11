@@ -71,11 +71,29 @@ def optional_note(scores, spot, eq):
 
 
 def main(dry_run=False, no_upload=False):
-    hist = json.load(open(HIST, encoding="utf-8"))
-    qin = json.load(open(QIN, encoding="utf-8"))
+    with open(HIST, encoding="utf-8") as fh:
+        hist = json.load(fh)
+    with open(QIN, encoding="utf-8") as fh:
+        qin = json.load(fh)
 
     # --- 第一层：确定性抓取 ---
-    spot = fetcher.fetch_spot()
+    today = bj_today()
+    effective = datetime.date.fromisoformat(today)
+    spot = fetcher.fetch_spot(effective)
+    quote = datetime.date.fromisoformat(spot["latest_date"])
+    observed_week = fetcher.week_start(quote)
+    current_week = fetcher.week_start(effective)
+    wk = hist.get("weekly", [])
+    previous_quote = hist.get("last_spot_asof")
+    if previous_quote and quote < datetime.date.fromisoformat(previous_quote):
+        raise ValueError(f"DDR4 source regressed: {quote} < {previous_quote}")
+    if (previous_quote and observed_week <= fetcher.week_start(datetime.date.fromisoformat(previous_quote))
+            or wk and current_week <= fetcher.week_start(datetime.date.fromisoformat(wk[-1]["period"]))):
+        print("[跳过发布] 已处理本报价周或本运行周，未修改任何状态")
+        return False
+    if observed_week != current_week - datetime.timedelta(days=7):
+        print(f"[跳过发布] 上一个完整交易周无有效报价（表中最新：{quote}），未修改任何状态")
+        return False
     eq_raw = fetcher.fetch_equity()
     print(f"[抓取] 现货 {spot['latest_date']} ${spot['latest']}（上期 {spot['prev_date']} ${spot['prev']}）"
           f" 连跌{spot['weeks_down']}周 序列{spot['series_len']}条")
@@ -101,7 +119,6 @@ def main(dry_run=False, no_upload=False):
     phase = sc.next_phase(hist.get("last_phase", "扩张期"), scores)
     r = sc.compose(scores, sc.decay_factors(streak), phase)
 
-    wk = hist.get("weekly", [])
     prev_s = wk[-1]["s"] if wk else None
     prev_m = hist.get("last_metrics_mapped")
     b = (sc.bottom_score(scores, prev_s, metrics, prev_m) if prev_s and prev_m
@@ -111,7 +128,6 @@ def main(dry_run=False, no_upload=False):
     if eq: eq.update(eq_raw)
 
     note = optional_note(scores, spot, eq)
-    today = bj_today()
 
     # 解释层：分档表由 scoring.py 生成，probe.py 每次运行都会与实际打分对账
     explains = sc.explain_all(metrics)
@@ -121,9 +137,10 @@ def main(dry_run=False, no_upload=False):
 
     entry = {"period": today, "s": scores, "top": r["total"], "bottom": b["total"],
              "phase": phase, "n50": r["n50"], "n75": r["n75"], "trig": bool(r["triggers"]),
-             "conf": "high", "kind": "周度实测", "spot": spot["latest"],
+             "conf": "high", "kind": "周度实测", "spot": spot["latest"], "spot_asof": spot["latest_date"],
              "wow": round(wow, 2), "note": note}
     hist["weekly"] = [w for w in wk if w["period"] != today] + [entry]
+    hist["last_spot_asof"] = spot["latest_date"]
     hist["streak_carryover"] = streak
     hist["last_phase"] = phase
     hist["last_quarterly_asof"] = {k: qin[k].get("asof") for k in
@@ -162,13 +179,16 @@ def main(dry_run=False, no_upload=False):
           f"触发={r['triggers'] or '无'} 定价背离={'是' if (eq and eq['alert']) else '否'}")
     if dry_run:
         print("[dry-run] 未写 history_v3.json / data.json，未上传")
-        return
-    json.dump(hist, open(HIST, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    open(OUT, "wb").write(payload)
+        return False
+    with open(HIST, "w", encoding="utf-8") as fh:
+        json.dump(hist, fh, ensure_ascii=False, indent=1)
+    with open(OUT, "wb") as fh:
+        fh.write(payload)
     if no_upload:
         print("[跳过上传] 读数已落盘；上传由后续 --upload-only 步骤负责")
-        return
+        return True
     upload(payload)
+    return True
 
 
 def upload(content: bytes):
@@ -214,6 +234,10 @@ if __name__ == "__main__":
     if "--upload-only" in argv:
         if not os.path.exists(OUT):
             sys.exit(f"[错误] {OUT} 不存在，先跑一次不带 --upload-only 的更新")
-        upload(open(OUT, "rb").read())
+        with open(OUT, "rb") as fh:
+            upload(fh.read())
     else:
-        main(dry_run="--dry-run" in argv, no_upload="--no-upload" in argv)
+        updated = main(dry_run="--dry-run" in argv, no_upload="--no-upload" in argv)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                fh.write(f"updated={str(updated).lower()}\n")
