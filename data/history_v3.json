@@ -1196,28 +1196,50 @@
    "spot_asof": "2026-12-08",
    "wow": -3.0,
    "note": "现货$40.8（未创新高），连续下跌5期；市场定价距高点-51.3%"
+  },
+  {
+   "period": "2026-12-26",
+   "s": [
+    55,
+    90,
+    55,
+    35,
+    80
+   ],
+   "top": 44,
+   "bottom": 7,
+   "phase": "顶部预警",
+   "n50": 4,
+   "n75": 2,
+   "trig": true,
+   "conf": "high",
+   "kind": "周度实测",
+   "spot": 40.14,
+   "spot_asof": "2026-12-15",
+   "wow": -1.62,
+   "note": "现货$40.14（未创新高），连续下跌6期；市场定价距高点-50.5%"
   }
  ],
  "equity_anchor": {
-  "drawdown_pct": -51.3,
+  "drawdown_pct": -50.5,
   "alert": false,
   "note": "资本市场定价与现货未见显著背离",
-  "price": 39.62,
+  "price": 40.25,
   "high_52w": 81.34,
   "source": "https://capitalandcompute.net/memory-prices/"
  },
  "streak_carryover": [
-  2,
-  36,
-  28,
+  3,
+  37,
+  29,
   0,
-  28
+  29
  ],
  "last_metrics_mapped": [
   {
    "premium_pct": 120.0,
-   "wow_pct": -3.0,
-   "weeks_down": 5
+   "wow_pct": -1.62,
+   "weeks_down": 6
   },
   {
    "yoy_pct": 40,
@@ -1252,5 +1274,5 @@
   "demand": "2026-07-03",
   "narrative": "2026-07-12"
  },
- "last_spot_asof": "2026-12-08"
+ "last_spot_asof": "2026-12-15"
 }
